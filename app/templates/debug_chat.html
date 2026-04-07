@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agent Debug UI - Band Leads V1</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; margin: 0; display: flex; height: 100vh; }
+        #chat-container { flex: 1.5; display: flex; flex-direction: column; border-right: 1px solid #ddd; background: white; }
+        #debug-panel { flex: 1; padding: 20px; background-color: #f8f9fa; overflow-y: auto; border-left: 4px solid #075e54; }
+        #header { padding: 15px; background: #075e54; color: white; display: flex; justify-content: space-between; align-items: center; }
+        #chat-history { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: #e5ddd5; }
+        .message { max-width: 80%; padding: 10px 15px; border-radius: 10px; font-size: 14px; line-height: 1.4; position: relative; }
+        .user { align-self: flex-end; background-color: #dcf8c6; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+        .assistant { align-self: flex-start; background-color: #fff; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+        #input-area { padding: 20px; border-top: 1px solid #ddd; display: flex; gap: 10px; background: #f0f2f5; }
+        input[type="text"] { flex: 1; padding: 12px; border: 1px solid #ccc; border-radius: 25px; outline: none; }
+        button { padding: 10px 20px; background: #25d366; color: white; border: none; border-radius: 25px; cursor: pointer; font-weight: bold; }
+        button:hover { background: #1ebe57; }
+        .debug-section { margin-bottom: 25px; background: white; padding: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .debug-title { font-weight: bold; font-size: 14px; color: #075e54; border-bottom: 2px solid #075e54; padding-bottom: 5px; margin-bottom: 10px; display: flex; justify-content: space-between; }
+        .debug-item { margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .debug-label { font-size: 12px; color: #666; font-weight: 600; }
+        .debug-value { font-family: monospace; font-size: 13px; color: #333; text-align: right; }
+        .badge { display: inline-block; padding: 3px 8px; border-radius: 5px; font-size: 11px; font-weight: bold; }
+        .status-NEW { background: #e1f5fe; color: #01579b; }
+        .status-NEEDS_DATE { background: #fff3e0; color: #e65100; }
+        .status-READY { background: #e8f5e9; color: #1b5e20; }
+        .status-BUSY { background: #ffebee; color: #b71c1c; }
+        .badge-ai { background: #673ab7; color: white; }
+        .badge-rules { background: #607d8b; color: white; }
+        .action-tag { color: #075e54; font-weight: bold; font-family: monospace; }
+        .json-debug { font-family: monospace; font-size: 10px; background: #222; color: #0f0; padding: 10px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; margin-top: 10px; }
+        details summary { cursor: pointer; font-size: 12px; font-weight: bold; color: #075e54; outline: none; }
+    </style>
+</head>
+<body>
+    <div id="chat-container">
+        <div id="header">
+            <div><strong>Agent Simulator</strong></div>
+            <div id="ai-status-badge" class="badge" style="display: none;">AI ENABLED</div>
+            <div style="font-size: 12px; opacity: 0.8;">V1 Hybrid AI + Rules</div>
+        </div>
+        <div style="padding: 15px; background: #f8f9fa; border-bottom: 1px solid #ddd;">
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <input type="text" id="conv-id" value="+40712345678" placeholder="Phone Number" style="max-width: 150px; border-radius: 5px; padding: 8px;">
+                <button onclick="resetChat()" style="background: #dc3545; padding: 8px 15px; font-size: 12px;">Reset Everything</button>
+                <div style="margin-left: auto; display: flex; gap: 10px;">
+                    <label style="font-size: 12px;"><input type="checkbox" id="save-to-sheet"> Sheets</label>
+                    <label style="font-size: 12px;"><input type="checkbox" id="calendar-check" checked> Calendar</label>
+                </div>
+            </div>
+        </div>
+        <div id="chat-history"></div>
+        <div id="input-area">
+            <input type="text" id="message-input" placeholder="Trimite un mesaj ca lead..." onkeypress="if(event.key === 'Enter') sendMessage()">
+            <button onclick="sendMessage()">SEND</button>
+        </div>
+    </div>
+    <div id="debug-panel">
+        <h2 style="margin-top: 0; font-size: 18px;">Conversation State</h2>
+        
+        <div class="debug-section">
+            <div class="debug-title">AGENT DECISION</div>
+            <div class="debug-item"><span class="debug-label">Lead Status</span><span id="lead-status" class="badge">NEW</span></div>
+            <div class="debug-item"><span class="debug-label">Next Action</span><span id="next-action" class="action-tag">NONE</span></div>
+            <div class="debug-item"><span class="debug-label">Reply Source</span><span id="reply-source" class="badge">RULES</span></div>
+        </div>
+
+        <div id="ai-debug-panel" class="debug-section" style="display: none; background: #f3e5f5;">
+            <div class="debug-title" style="color: #673ab7; border-bottom-color: #673ab7;">AI EXTRACTION</div>
+            <div class="debug-item"><span class="debug-label">AI Used</span><span id="ai-used-val" class="badge badge-ai">YES</span></div>
+            <details>
+                <summary>Raw AI Output (JSON)</summary>
+                <div id="ai-raw-json" class="json-debug">{}</div>
+            </details>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">EXTRACTED DATA <span>(Persistent)</span></div>
+            <div id="extracted-fields">
+                <!-- Dynamic fields -->
+            </div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">MISSING INFO <span>(Required)</span></div>
+            <div id="missing-fields" style="color: #dc3545; font-size: 13px; font-weight: bold;">
+                None
+            </div>
+        </div>
+
+        <div class="debug-section">
+            <div class="debug-title">CALENDAR CHECK</div>
+            <div class="debug-item"><span class="debug-label">Status</span><span id="avail-status" class="badge">UNKNOWN</span></div>
+            <div class="debug-item"><span class="debug-label">Calendar ID</span><div id="cal-id" class="debug-value" style="font-size: 9px; max-width: 150px; overflow: hidden; text-overflow: ellipsis;">None</div></div>
+        </div>
+
+        <div id="booking-section" class="debug-section" style="border-left: 4px solid #1b5e20;">
+            <div class="debug-title" style="color: #1b5e20; border-bottom-color: #1b5e20;">MEETING QUALIFICATION</div>
+            <div class="debug-item"><span class="debug-label">Decision</span><span id="meeting-decision" class="badge">-</span></div>
+            <div class="debug-item"><span class="debug-label">Eligible</span><span id="meeting-eligible" class="badge">-</span></div>
+            <div class="debug-item"><span class="debug-label">Confidence</span><span id="booking-confidence" class="badge">-</span></div>
+            <div class="debug-item"><span class="debug-label">Score</span><span id="booking-score" class="debug-value">0</span></div>
+            <div class="debug-item"><span class="debug-label">Reason</span><span id="booking-reason" class="debug-value">-</span></div>
+            <div class="debug-item"><span class="debug-label">Link</span><span id="booking-link" class="debug-value">-</span></div>
+            <div class="debug-item"><span class="debug-label">Signals</span><div id="booking-signals" class="debug-value">-</div></div>
+            <div class="debug-item"><span class="debug-label">Blockers</span><div id="booking-blockers" class="debug-value">-</div></div>
+        </div>
+
+        <div id="alternatives-section" class="debug-section" style="display: none; border-left: 4px solid #dc3545;">
+            <div class="debug-title" style="color: #dc3545; border-bottom-color: #dc3545;">RECOMMENDATIONS</div>
+            <div class="debug-item"><span class="debug-label">Reason</span><span id="recommend-reason" class="debug-value" style="color: #dc3545; font-weight: bold;">-</span></div>
+            <div class="debug-item"><span class="debug-label">Alternatives</span><div id="alt-bands" class="debug-value" style="color: #1b5e20; font-weight: bold;">None</div></div>
+        </div>
+    </div>
+
+    <script>
+        const chatHistory = document.getElementById('chat-history');
+        const messageInput = document.getElementById('message-input');
+        const convIdInput = document.getElementById('conv-id');
+        
+        async function sendMessage() {
+            const message = messageInput.value.trim();
+            const convId = convIdInput.value.trim();
+            if (!message) return;
+
+            messageInput.value = '';
+            
+            try {
+                const response = await fetch('/debug/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        conversation_id: convId,
+                        message: message,
+                        save_to_sheet: document.getElementById('save-to-sheet').checked,
+                        calendar_check: document.getElementById('calendar-check').checked
+                    })
+                });
+                const data = await response.json();
+                
+                if (!response.ok) {
+                    alert(`Error: ${data.detail || 'Failed to process message'}`);
+                    return;
+                }
+                
+                renderUI(data);
+            } catch (err) { 
+                console.error('Fetch error:', err);
+                alert('Connection error. Is the server running?');
+            }
+        }
+
+        async function resetChat() {
+            const convId = convIdInput.value.trim();
+            await fetch('/debug/chat/reset', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ conversation_id: convId })
+            });
+            location.reload();
+        }
+
+        function renderUI(data) {
+            // 1. History
+            chatHistory.innerHTML = '';
+            data.history.forEach(msg => {
+                const div = document.createElement('div');
+                div.className = `message ${msg.role}`;
+                div.textContent = msg.content;
+                chatHistory.appendChild(div);
+            });
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+
+            // 2. Status & Action
+            document.getElementById('lead-status').textContent = data.lead_status;
+            document.getElementById('lead-status').className = `badge status-${data.lead_status.split('_')[0]}`;
+            document.getElementById('next-action').textContent = data.next_action;
+            
+            // AI Info
+            const aiPanel = document.getElementById('ai-debug-panel');
+            const aiBadge = document.getElementById('ai-status-badge');
+            const replySource = document.getElementById('reply-source');
+            
+            if (data.ai_used) {
+                aiPanel.style.display = 'block';
+                aiBadge.style.display = 'block';
+                aiBadge.className = 'badge badge-ai';
+                aiBadge.textContent = 'AI ACTIVE';
+                document.getElementById('ai-raw-json').textContent = data.ai_raw_output;
+                replySource.textContent = data.reply_source === 'ai_draft_plus_rules' ? 'AI DRAFT' : 'RULES';
+                replySource.className = `badge ${data.reply_source === 'ai_draft_plus_rules' ? 'badge-ai' : 'badge-rules'}`;
+            } else {
+                aiPanel.style.display = 'none';
+                aiBadge.style.display = 'none';
+                replySource.textContent = 'RULES ONLY';
+                replySource.className = 'badge badge-rules';
+            }
+
+            // 3. Extracted Data
+            const fields = data.extracted_data;
+            const fieldsDiv = document.getElementById('extracted-fields');
+            const displayMap = {
+                "preferred_band": "Band",
+                "event_date": "Date",
+                "city": "City",
+                "guests": "Guests",
+                "budget": "Budget",
+                "event_type": "Event Type",
+                "intent": "Intent"
+            };
+            fieldsDiv.innerHTML = '';
+            for (const [key, label] of Object.entries(displayMap)) {
+                fieldsDiv.innerHTML += `
+                    <div class="debug-item">
+                        <span class="debug-label">${label}</span>
+                        <span class="debug-value">${fields[key] || '-'}</span>
+                    </div>`;
+            }
+
+            // 4. Missing
+            document.getElementById('missing-fields').textContent = data.missing_fields.length > 0 ? data.missing_fields.join(', ') : '✓ All Info Collected';
+            
+            // 5. Calendar
+            document.getElementById('avail-status').textContent = data.state.availability_status;
+            document.getElementById('avail-status').className = `badge status-${data.state.availability_status}`;
+            document.getElementById('cal-id').textContent = data.state.matched_calendar_id || 'None';
+
+            // 6. Alternatives
+            const altSection = document.getElementById('alternatives-section');
+            if (data.state.alternative_bands && data.state.alternative_bands.length > 0) {
+                altSection.style.display = 'block';
+                document.getElementById('alt-bands').textContent = data.state.alternative_bands.join(', ');
+                document.getElementById('recommend-reason').textContent = data.state.recommendation_reason || 'Preferred band busy';
+            } else if (data.state.availability_status === 'BUSY') {
+                altSection.style.display = 'block';
+                document.getElementById('alt-bands').textContent = 'None available';
+                document.getElementById('recommend-reason').textContent = data.state.recommendation_reason || 'Preferred band busy';
+            } else {
+                altSection.style.display = 'none';
+            }
+
+            // 7. Meeting Qualification
+            const decision = data.meeting_decision || data.state.meeting_decision || '-';
+            const eligible = data.meeting_offer_eligible ?? data.state.meeting_offer_eligible;
+            const conf = data.booking_confidence || data.state.booking_confidence || '-';
+            const score = data.booking_readiness_score ?? data.state.booking_readiness_score ?? 0;
+            const reason = data.booking_reason || data.state.booking_reason || '-';
+            const link = data.booking_link || data.state.booking_link || '-';
+            const signals = (data.lead_readiness_signals || data.state.lead_readiness_signals || []).join(', ') || '-';
+            const blockers = (data.blockers_for_booking || data.state.blockers_for_booking || []).join(', ') || '-';
+
+            document.getElementById('meeting-decision').textContent = decision;
+            document.getElementById('meeting-eligible').textContent = eligible ? 'YES' : 'NO';
+            document.getElementById('booking-confidence').textContent = conf;
+            document.getElementById('booking-score').textContent = String(score);
+            document.getElementById('booking-reason').textContent = reason;
+            document.getElementById('booking-link').textContent = link || '-';
+            document.getElementById('booking-signals').textContent = signals;
+            document.getElementById('booking-blockers').textContent = blockers;
+        }
+
+        window.onload = async () => {
+            const response = await fetch(`/debug/chat/${encodeURIComponent(convIdInput.value)}`);
+            if (response.ok) renderUI(await response.json());
+        };
+    </script>
+</body>
+</html>
